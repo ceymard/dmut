@@ -15,8 +15,9 @@ type ExplodeCmd struct {
 	Paths  []string `arg:"" help:"Paths to the mutation files"`
 }
 
+// Run reads the files as written, in no dialect, and writes them back one per mutation.
 func (e ExplodeCmd) Run(ctx context.Context) error {
-	project, err := model.LoadPaths(e.Paths...)
+	project, err := model.LoadDialect(model.Neutral, nil, e.Paths...)
 	if err != nil {
 		return err
 	}

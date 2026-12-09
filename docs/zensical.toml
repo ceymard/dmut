@@ -2,7 +2,7 @@
 docs_dir = "content"
 site_url = "https://ceymard.github.io/dmut/"
 site_name = "Dmut"
-site_description = "Dependency-based database schema migrations for Postgres"
+site_description = "Dependency-based database schema migrations for Postgres and SQLite"
 repo_url = "https://github.com/ceymard/dmut"
 repo_name = "ceymard/dmut"
 edit_uri = "edit/main/docs/content/"
@@ -37,6 +37,7 @@ nav = [
       { "Schema reference" = "example-database/reference.md" },
       { "Walkthrough" = "example-database/walkthrough.md" },
   ] },
+  { "SQLite" = "sqlite.md" },
   { "Migrating from dmut 2" = "migrating.md" },
   { "Considerations" = "considerations.md" },
 ]

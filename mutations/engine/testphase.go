@@ -1,4 +1,4 @@
-package mutations
+package engine
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 //
 // First each mutation is reapplied with all its dependents, as the mode force would do. Then everything goes down and up in one go, with each seed run twice in a row.
 func (a *applier) testPhase(ctx context.Context, set *model.Revision) error {
-	state, _, err := a.r.LoadState(ctx, set.Namespace)
+	state, _, err := a.b.LoadState(ctx, set.Namespace)
 	if err != nil {
 		return err
 	}
@@ -27,14 +27,14 @@ func (a *applier) testPhase(ctx context.Context, set *model.Revision) error {
 	if err != nil {
 		return err
 	}
-	a.r.logger.Info("performing tests", IconKey, IconTestsStarted, "namespace", set.Namespace, "revision", set.Number)
-	a.r.BeginCapture(Capture{Phase: "test"})
+	a.log.Info("performing tests", IconKey, IconTestsStarted, "namespace", set.Namespace, "revision", set.Number)
+	a.b.Log().BeginCapture(Capture{Phase: "test"})
 	err = a.testSteps(ctx, set, state, order)
-	a.r.EndCapture(err != nil, "test steps before the failure:")
+	a.b.Log().EndCapture(err != nil, "test steps before the failure:")
 	if err != nil {
 		return err
 	}
-	a.r.logger.Info("tests passed", IconKey, IconTestsPassed, "namespace", set.Namespace, "revision", set.Number)
+	a.log.Info("tests passed", IconKey, IconTestsPassed, "namespace", set.Namespace, "revision", set.Number)
 	return nil
 }
 
@@ -57,11 +57,11 @@ func (a *applier) testSteps(ctx context.Context, set *model.Revision, state mode
 // testStep reapplies names with all their dependents, then rolls back.
 func (a *applier) testStep(ctx context.Context, set *model.Revision, state model.State, names []string, seedsTwice bool) error {
 	const savepoint = "dmut_test"
-	plan, err := model.BuildPlan(model.PlanInput{Recorded: state, Revision: set, Mode: model.ModeNormal, ForceFull: names, Settings: a.values.digests(set.Namespace)})
+	plan, err := model.BuildPlan(model.PlanInput{Recorded: state, Revision: set, Mode: model.ModeNormal, ForceFull: names, Settings: a.values.digests(set.Namespace), Dialect: a.b.Dialect()})
 	if err != nil {
 		return err
 	}
-	if err := a.r.SavePoint(ctx, savepoint); err != nil {
+	if err := a.b.SavePoint(ctx, savepoint); err != nil {
 		return err
 	}
 	a.seedsTwice = seedsTwice
@@ -70,8 +70,8 @@ func (a *applier) testStep(ctx context.Context, set *model.Revision, state model
 	if err != nil {
 		return err
 	}
-	if err := a.r.RollbackToSavepoint(ctx, savepoint); err != nil {
+	if err := a.b.RollbackToSavepoint(ctx, savepoint); err != nil {
 		return err
 	}
-	return a.r.ReleaseSavepoint(ctx, savepoint)
+	return a.b.ReleaseSavepoint(ctx, savepoint)
 }

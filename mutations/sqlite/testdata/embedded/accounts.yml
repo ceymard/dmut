@@ -1,0 +1,4 @@
+structural: true
+sql:
+  - create table accounts (id integer primary key, owner text not null)
+  - seed: insert or ignore into accounts (id, owner) values (1, 'root')

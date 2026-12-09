@@ -1,7 +1,7 @@
 # CLI reference
 
 ```
-dmut apply <uri> <paths...>       apply mutations to a database
+dmut apply <db> <paths...>        apply mutations to a database (Postgres or SQLite)
   -d, --dry                         run everything, then roll back instead of committing
   -o, --override                    record the mutations without applying them (see below)
   -s, --safe                        refuse any change that is not an append
@@ -11,12 +11,13 @@ dmut apply <uri> <paths...>       apply mutations to a database
 
 dmut test <paths...>              apply and test against a throwaway postgres (requires Docker)
   -a, --all                         replay every revision from 1, not just the latest
+  --sqlite                          test on a temporary SQLite file instead: no Docker
   --test-image <image>              postgres image to run (default: postgres:14)
   --test-database <name>            (default: test)
   --test-username <name>            (default: test)
   --test-password <pass>            (default: test)
 
-dmut down <uri> <namespace>       down everything dmut applied in a namespace
+dmut down <db> <namespace>        down everything dmut applied in a namespace
   -d, --dry
 
 dmut collect <outfile> <paths...> write every mutation back out as a single yaml file
@@ -33,7 +34,7 @@ global flags (accepted before or after the command; see "Logging" below)
   --color auto|always|never         colorize plain text logs (default: auto)
 ```
 
-`<uri>` is a libpq/pgx connection string (`postgres://user:pass@host/db`).
+`<db>` is a libpq/pgx connection string (`postgres://user:pass@host/db`) for Postgres, or a SQLite file (`app.db`, `sqlite:path/to/file`). See [Which database](#which-database).
 
 `<paths...>` are files or directories. Directories are walked recursively and every `.yml` /
 `.yaml` file found is read.
@@ -55,11 +56,7 @@ Short flags are consistent across commands: `-d` is always `--dry`, `-o` is alwa
 flags, `explode`'s `--out-dir`) have no short form, so a short flag never means two different
 things depending on which subcommand you're running.
 
-`dmut collect -r <n>` writes, instead of a flat collect, a *revision shell* at revision `n`: the
-current definition of each namespace with room to write `override:` and `delete:`, ready to be
-filled in. Given a single `postgres://` URI instead of paths, it sources the shell from what the
-database has recorded; data of seeds and settings that are neither tracked nor saved are not stored,
-so they are left out with a warning. See [Revisions](../revisions/index.md).
+`dmut collect -r <n>` writes, instead of a flat collect, a *revision shell* at revision `n`: the current definition of each namespace with room to write `override:` and `delete:`, ready to be filled in. Given a single database (a `postgres://` URI, see [Which database](#which-database)) instead of paths, it sources the shell from what the database has recorded; data of seeds and settings that are neither tracked nor saved are not stored, so they are left out with a warning. See [Revisions](../revisions/index.md).
 
 ## Logging
 
@@ -121,10 +118,11 @@ call. `mutations.NewRunner(ctx, uri, logger)` gives a connection to drive by han
 `*slog.Logger`; when it is nil, `slog.Default()` is used. `mutations.ErrorAttrs(err)` flattens an
 error and its context into slog arguments.
 
-`Options` mirrors the flags: `Mode` (`model.ModeSafe`, `ModeNormal`, `ModeForce`), `Commit`,
-`Override`, `All`, and for settings `Values` (the `dmut.values.N` map) and `Settings`, a
-`func(path []string) *string` called for any setting that is neither `dmut.env.X` nor
-`dmut.values.N`, with the name split on dots; return nil for unset.
+The code that does not depend on Postgres (planning a run, executing it, the test phase, logging, collect and explode) is in the package `mutations/engine`, which imports no Postgres driver; `mutations` is the Postgres entry point and re-exports it, so the names above are the same.
+
+`Options` mirrors the flags: `Mode` (`model.ModeSafe`, `ModeNormal`, `ModeForce`), `Commit`, `Override`, `All`, and for settings `Values` (the `dmut.values.N` map) and `Settings`, a `func(path []string) *string` called for any setting that is neither `dmut.env.X` nor `dmut.values.N`, with the name split on dots; return nil for unset. `SkipTests` skips the test phase; it exists for databases that cannot run it, and a Postgres run that sets it fails.
+
+Files are loaded in one dialect of SQL, which decides how statements are cut, how their downs are inferred and what a default mutation may hold. `model.Load`, `LoadPaths`, `LoadFS` and `mutations.LoadProject` read Postgres; `model.LoadDialect(model.SQLite, ...)` and the package `mutations/sqlite` read SQLite. `model.Dialect.Split` cuts a text into its statements and gives the source text of each. `model.LoadDialect(model.Neutral, ...)` reads the files as written, with no dialect: it is what `collect` and `explode` use, and what it returns cannot be applied.
 
 Every function that talks to the database takes a `context.Context` as its first argument.
 Cancelling it, or letting its deadline expire, aborts the statement in flight and makes the call
@@ -135,6 +133,10 @@ answer in time, the connection is dropped and Postgres rolls the transaction bac
 `NewRunner` uses its `ctx` only to connect.
 
 The `dmut` command cancels this context on Ctrl-C (SIGINT) and SIGTERM.
+
+## Which database
+
+`apply`, `down` and `collect -r` find out what kind of database their argument names, in this order: `postgres://` or `postgresql://` is Postgres; `sqlite:<path>` and `:memory:` are SQLite; a `name=value` connection string such as `host=x dbname=app.db` that is not an existing file is Postgres; an existing file that starts with the 16 bytes `SQLite format 3` and a zero byte is SQLite; a path ending in `.db`, `.db3`, `.sqlite`, `.sqlite3`, `.s3db` or `.sl3`, in any case, is SQLite; anything else is Postgres. A path that looks like `name=value` and is not an existing file needs `./` in front of it, or `sqlite:`. The page [SQLite](../sqlite.md) says what differs from Postgres, and `dmut test --sqlite` tests on a temporary SQLite file, with no Docker. `legacy` is for Postgres only.
 
 ## `--override`
 

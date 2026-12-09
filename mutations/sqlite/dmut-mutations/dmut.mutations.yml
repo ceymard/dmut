@@ -1,0 +1,15 @@
+namespace: __dmut__
+structural: true
+sql:
+  - |
+    create table __dmut_mutations (
+      namespace text not null,
+      name text not null,
+      file text not null,
+      revision integer not null,
+      structural integer not null,
+      reapply_on text,
+      ts text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+      primary key (namespace, name)
+    )

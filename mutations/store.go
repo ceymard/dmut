@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"io/fs"
 
+	"github.com/ceymard/dmut/v3/mutations/engine"
 	"github.com/ceymard/dmut/v3/mutations/model"
 	"github.com/jackc/pgx/v5"
 	"github.com/samber/oops"
 )
 
 // DmutNamespace is the namespace of dmut's own definition, which creates the tables below.
-const DmutNamespace = "__dmut__"
+const DmutNamespace = engine.DmutNamespace
 
 //go:embed dmut-mutations/*.yml
 var dmutFiles embed.FS

@@ -7,7 +7,7 @@ import (
 )
 
 // parseMutation reads the keys of one mutation: sql, structural, deps and reapply_on.
-func parseMutation(w where, name, namespace string, raw any) (*Mutation, error) {
+func parseMutation(d *Dialect, w where, name, namespace string, raw any) (*Mutation, error) {
 	if !validName(name) {
 		return nil, w.errf("%q is not a valid mutation name ; use letters, digits, _, - and dots", name)
 	}
@@ -60,11 +60,11 @@ func parseMutation(w where, name, namespace string, raw any) (*Mutation, error) 
 	for i, rawStmt := range list {
 		sw := w
 		sw.position = i + 1
-		st, stDocs, err := parseStatement(sw, rawStmt)
+		st, stDocs, err := parseStatement(d, sw, rawStmt)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkStatement(sw, st, mut.Structural); err != nil {
+		if err := checkStatement(d, sw, st, mut.Structural); err != nil {
 			return nil, err
 		}
 		mut.Statements = append(mut.Statements, st)
@@ -73,7 +73,7 @@ func parseMutation(w where, name, namespace string, raw any) (*Mutation, error) 
 	for i, st := range docs {
 		sw := w
 		sw.position = len(list) + i + 1
-		if err := checkStatement(sw, st, mut.Structural); err != nil {
+		if err := checkStatement(d, sw, st, mut.Structural); err != nil {
 			return nil, err
 		}
 	}
@@ -81,13 +81,17 @@ func parseMutation(w where, name, namespace string, raw any) (*Mutation, error) 
 	return mut, nil
 }
 
-// checkStatement runs the load-time SQL checks on every text the statement can run.
-func checkStatement(w where, st Statement, structural bool) error {
-	if err := checkSQL(st.Up, structural); err != nil {
+// checkStatement runs the load-time SQL checks on every text the statement can run. A neutral
+// load checks nothing.
+func checkStatement(d *Dialect, w where, st Statement, structural bool) error {
+	if d.neutral {
+		return nil
+	}
+	if err := d.checkSQL(st.Up, structural); err != nil {
 		return w.wrap(err)
 	}
 	if st.explicitDown {
-		if err := checkSQL(st.Down, structural); err != nil {
+		if err := d.checkSQL(st.Down, structural); err != nil {
 			return w.wrap(err)
 		}
 	}

@@ -1,0 +1,18 @@
+namespace: __dmut__
+structural: true
+deps: [dmut.mutations]
+sql:
+  - |
+    create table __dmut_statements (
+      namespace text not null,
+      mutation text not null,
+      position integer not null,
+      kind text not null check (kind in ('reversible', 'seed', 'check', 'doc')),
+      up text not null,
+      down text,
+      digest text not null,
+      saved text,
+
+      primary key (namespace, mutation, position),
+      foreign key (namespace, mutation) references __dmut_mutations (namespace, name) on delete cascade
+    )

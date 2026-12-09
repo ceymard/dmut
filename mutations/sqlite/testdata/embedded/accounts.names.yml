@@ -1,0 +1,3 @@
+deps: [accounts]
+sql:
+  - create view account_names as select owner from accounts

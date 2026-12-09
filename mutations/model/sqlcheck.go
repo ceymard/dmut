@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/alecthomas/participle/v2/lexer"
-	"github.com/samber/oops"
 )
 
 var (
@@ -124,24 +123,6 @@ func words(toks []lexer.Token, n int) []string {
 // describe names a statement by its first words, for error messages.
 func describe(toks []lexer.Token) string {
 	return strings.Join(words(toks, 3), " ")
-}
-
-// checkSQL refuses transaction control in every mutation, and in a default mutation
-// anything that is not on the default list.
-func checkSQL(sql string, structural bool) error {
-	stmts, err := sqlStatements(sql)
-	if err != nil {
-		return oops.In("model").Wrapf(err, "can't read statement")
-	}
-	for _, toks := range stmts {
-		if isTransactionControl(toks) {
-			return oops.In("model").Errorf("%q controls the transaction, which dmut owns", describe(toks))
-		}
-		if !structural && !defaultAllowed(toks) {
-			return oops.In("model").Errorf("%q is not allowed in a default mutation ; set structural: true", describe(toks))
-		}
-	}
-	return nil
 }
 
 func isTransactionControl(toks []lexer.Token) bool {

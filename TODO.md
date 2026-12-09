@@ -29,3 +29,29 @@ Branch `mutation-model`. The model (types, loader, planner, SQL knowledge) is `m
 - [x] Kind `doc` (bootstrap table check constraint, planner tail rules, `safe` mode, dependents).
 - [x] Tests on postgres 14 and 18 (`just test-db-18`), docs page `mutation-format/doc-comments.md`.
 - Not done: doc comments on `ALTER TABLE ... ADD CONSTRAINT` and on domain constraints; unnamed constraints are refused on purpose.
+
+## SQLite support, step 1 (branch `sqlite`, see `specs/sqlite.md`)
+
+- [x] `model.Dialect`: the loader takes a dialect (`model.LoadDialect`); `Load`, `LoadPaths`, `LoadFS` and `Infer` mean `model.Postgres`. `model.Neutral` reads files as written (kind `KindAuto`), for `collect` and `explode`.
+- [x] `collect` and `explode` read with no dialect; the written files load to the same project as the originals (round trip tested on the examples and on random text).
+- [x] `mutations/engine`: applying a project, plan execution, test phase, logging and capture, collect/explode, options. It imports no pgx (tested). It talks to the database through `engine.Backend`, which the Postgres `Runner` implements (`pgBackend`).
+- [x] `mutations` keeps its v3 API through aliases and thin wrappers (`mutations/api_test.go` locks the signatures).
+- [x] `Options.SkipTests`, refused on Postgres.
+- [x] `engine.DetectDialect` and `engine.IsSQLiteFile`; the CLI says SQLite is not supported yet.
+- [x] A database at a higher revision than the files of its namespace is an error.
+- [x] Regression test with literal digests (`mutations/model/digest_regression_test.go`).
+- Not done on purpose: no SQLite driver, no SQLite dialect, no `mutations/sqlite` (steps 2 and 3).
+- Decisions to confirm: `Backend.Verify` does its comparison with a baseline that the backend takes itself in `Begin`; `Backend.Prepare` and `Finish` surround the transaction; `Shell` and `Options` gained a field each.
+
+## SQLite support, step 2 (branch `sqlite`, see `specs/sqlite.md`)
+
+- [x] `model.SQLite`: its lexer (backticks, `x'..'` blobs, `$n`/`?n` parameters, no dollar quoting, block comments that do not nest) hands the shared grammar the token types of the Postgres lexer. Inference rules that both dialects have (table, view, index, add column, set default, add constraint, rename) are shared variables; SQLite adds triggers (`drop trigger name`) and virtual tables.
+- [x] Trigger bodies: the statement splitter runs the state machine of `sqlite3_complete()`, so `begin ... end`, `case ... end`, columns named `end` and statements after the trigger all work, in plain strings and in `up`/`down`. `Dialect.Split` gives the source text and offsets of each statement.
+- [x] `mutations/sqlite` (no pgx, checked by `go list -deps`): `Apply`, `ApplyFS`, `ApplyConn`, `ApplyConnFS`, `ApplyProject`, `ApplyProjectPath`, `Down`, `DownConn`, `LoadProject`, `LoadProjectFS`, `CollectRevisionFromDatabase`; records in `__dmut_*` tables; verification after every execution.
+- [x] CLI: `apply`, `down`, `collect -r` on SQLite files; `dmut test --sqlite`.
+- [x] `engine.DetectDialect` takes a `Files` (exists + header) for rule 3 of the spec; `checkProject` treats a nil dialect as Postgres; `transact` rolls back a failed `Begin`.
+- [x] Example `examples/sqlite-app`, docs page `docs/content/sqlite.md`.
+- Decisions to confirm: `go.mod` went from `go 1.25` to `go 1.26.0` (needed by `modernc.org/sqlite` v1.64.0, which also raised `golang.org/x/sys` and `go-isatty`). `Options` gained `BusyTimeout` (refused on Postgres, like `SkipTests`). A name=value string is a connection string when the whole argument is made of `key=value` pairs; a path of that shape needs `./` or `sqlite:`. A foreign key whose parent table is missing is reported by `foreign_key_check` when child rows exist, so it is a problem (tested). `foreign_key_check` runs per table, because a mismatch stops a whole-database check and would hide the other tables. Known limit: one `explain` per table and event stops at the first trigger that fails to compile, so an already broken trigger hides a newly broken one on the same table and event. A file that dmut creates stays if the run fails (removing it could delete the journal of a concurrent run).
+- [x] Step 3 (emulated alters): `model.ParseAlterTable` and `model.TableEditor` (pure text edit, no database) in `mutations/model/sqlite_alter.go`, `sqlite_edit.go`, `sqlite_table.go`; the copy in `mutations/sqlite/alter.go` and `alter_schema.go`, plugged in at `backend.execPart`. Tests: model tables, database tests, CLI test, and `TestRandomEmulatedAlters` (seeded; `DMUT_RANDOM_CASES` sets its length).
+- Decisions to confirm: the inferred down of a multi-action plain string on SQLite reverses every action in reverse order, or is refused, as on Postgres. `set default` keeps `drop default` as its down. A list of actions in which two actions concern the same column is refused, as Postgres would not run them in written order. `add column ... unique` works but its inferred down fails in SQLite. The edited `create table` text may lose a space before a comma after a type change.
+- Not done: dropping a unique column (SQLite refuses it), `alter table if exists`, tables outside `main`.

@@ -2,87 +2,17 @@ package mutations
 
 import (
 	"context"
-	"sort"
 	"strings"
 
-	"github.com/ceymard/dmut/v3/mutations/model"
+	"github.com/ceymard/dmut/v3/mutations/engine"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/samber/oops"
 )
 
-// up runs the statements of m from index from, each with the settings it lists.
-func (a *applier) up(ctx context.Context, ns string, m *model.Mutation, from int) error {
-	for i := from; i < len(m.Statements); i++ {
-		st := m.Statements[i]
-		loc := location{Namespace: ns, Mutation: m.Name, File: m.File, Position: i + 1}
-		names := make([]string, len(st.Settings))
-		values := make([]*string, len(st.Settings))
-		for j, s := range st.Settings {
-			names[j], values[j] = s.Name, a.values[s.Name]
-		}
-		if err := a.r.setSettings(ctx, loc, names, values); err != nil {
-			return err
-		}
-		runs := 1
-		if a.seedsTwice && st.Kind == model.KindSeed {
-			runs = 2
-		}
-		for range runs {
-			var err error
-			switch {
-			case st.Kind == model.KindCheck:
-				err = a.r.check(ctx, loc, st.Up)
-			case st.Data != nil:
-				err = a.r.execRows(ctx, loc, st.Up, st.Data)
-			default:
-				err = a.r.execAt(ctx, loc, st.Up)
-			}
-			if err != nil {
-				return err
-			}
-		}
-		if err := a.r.clearSettings(ctx, loc, names); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// down runs the downs of the recorded statements of rec from the last one back to index from.
-// Seeds and checks have none. A down sees the settings its statement saved, and nothing else.
-func (a *applier) down(ctx context.Context, ns string, rec *model.RecordedMutation, from int) error {
-	for i := len(rec.Statements) - 1; i >= from; i-- {
-		st := rec.Statements[i]
-		if st.Kind != model.KindReversible {
-			continue
-		}
-		loc := location{Namespace: ns, Mutation: rec.Name, File: rec.File, Position: i + 1}
-		names := make([]string, 0, len(st.Saved))
-		for name := range st.Saved {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		values := make([]*string, len(names))
-		for j, name := range names {
-			values[j] = st.Saved[name]
-		}
-		if err := a.r.setSettings(ctx, loc, names, values); err != nil {
-			return err
-		}
-		if err := a.r.execAt(ctx, loc, st.Down); err != nil {
-			return err
-		}
-		if err := a.r.clearSettings(ctx, loc, names); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // execRows runs sql once for each row, in one batch. Values go as text, which Postgres reads
 // for the type of the parameter, as COPY does.
-func (r *Runner) execRows(ctx context.Context, loc location, sql string, rows [][]*string) error {
+func (r *Runner) execRows(ctx context.Context, loc engine.Location, sql string, rows [][]*string) error {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -108,7 +38,7 @@ func (r *Runner) execRows(ctx context.Context, loc location, sql string, rows []
 }
 
 // check runs a query that must return exactly one boolean, and fails the run unless it is true.
-func (r *Runner) check(ctx context.Context, loc location, sql string) error {
+func (r *Runner) check(ctx context.Context, loc engine.Location, sql string) error {
 	r.logger.Debug("sql", "sql", sql)
 	rows, err := r.conn.Query(ctx, sql)
 	if err != nil {
@@ -139,19 +69,7 @@ func (r *Runner) check(ctx context.Context, loc location, sql string) error {
 }
 
 // locate adds the place of a statement to an error.
-func locate(loc location, err error) error {
-	if err == nil {
-		return nil
-	}
-	oo := oops.In("pg")
-	if loc.Mutation != "" {
-		oo = oo.With("namespace", loc.Namespace).With("mutation", loc.Mutation).With("file", loc.File)
-		if loc.Position > 0 {
-			oo = oo.With("statement_index", loc.Position)
-		}
-	}
-	return oo.Wrap(err)
-}
+func locate(loc engine.Location, err error) error { return engine.Locate("pg", loc, err) }
 
 // firstWords names a statement by its first words, for messages.
 func firstWords(sql string) string {

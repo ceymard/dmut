@@ -4,7 +4,7 @@ Dmut is a database migration tool that takes an approach based on dependencies r
 sequential changes. You describe the objects you want and how they depend on each other; dmut
 works out what to take down and bring back up when a definition changes.
 
-As of now, dmut only handles postgres, but other databases may be supported if the demand exists.
+Dmut handles Postgres and SQLite. A Go program can carry its mutations and upgrade its own SQLite database when it starts (see [`docs/content/sqlite.md`](docs/content/sqlite.md) and [`examples/sqlite-app`](examples/sqlite-app)). The `ALTER TABLE` actions SQLite lacks (foreign key and unique constraints, `set default`, type changes) are done by copying the table.
 
 It features the following:
 
@@ -56,7 +56,7 @@ production database. Every apply that runs something also runs its test phase ag
 database: every mutation gets reapplied with its dependents, and then everything is taken down and up
 again, behind savepoints, inside the same transaction as the apply. That means real locks on real
 objects for the duration, scaling with how much is in the namespace. There is no flag to skip this on
-`apply`. If your database can't tolerate that, run `dmut test` against a throwaway copy to validate
+`apply`, except the option `SkipTests` of the SQLite package, for a program that upgrades its own database. If your database can't tolerate that, run `dmut test` against a throwaway copy to validate
 the mutations, review the change, and accept that dmut's production `apply` is not built to route
 around a database that must stay fully available while it runs.
 
@@ -66,7 +66,7 @@ around a database that must stay fully available while it runs.
 go install github.com/ceymard/dmut/v3@latest
 ```
 
-or, from a clone (needs Go 1.25 or later):
+or, from a clone (needs Go 1.26 or later):
 
 ```sh
 go build -o dmut .
@@ -75,9 +75,9 @@ go build -o dmut .
 ## Commands
 
 ```
-dmut apply <uri> <paths...>   apply mutations to a database (-d dry run, -s safe, -f force, -o override, -a all, --set N=value)
-dmut test <paths...>          apply and test against a throwaway postgres (needs Docker)
-dmut down <uri> <namespace>   down everything dmut applied in a namespace
+dmut apply <db> <paths...>    apply mutations to a database: a postgres:// URI, or a SQLite file (-d dry run, -s safe, -f force, -o override, -a all, --set N=value)
+dmut test <paths...>          apply and test against a throwaway postgres (needs Docker); with --sqlite, against a temporary SQLite file (no Docker)
+dmut down <db> <namespace>    down everything dmut applied in a namespace
 dmut collect <out> <paths...> write every mutation back out as a single yaml file (-r for a revision shell)
 dmut explode --out-dir <dir> <paths...>   write one file per mutation
 ```
@@ -95,10 +95,12 @@ examples/revisions-tutorial)), and how to [migrate from dmut 2](docs/content/mig
 
 ```sh
 just test        # everything
-just test-unit   # loader, planner, parser — no database needed
+just test-unit   # loader, planner, parser, collect — no database needed
 just test-db     # the integration tests only
 just test-ci     # everything, and a missing docker daemon fails instead of skipping
 ```
+
+The SQLite tests (`mutations/sqlite`, and the SQLite commands of the root package) run on temporary files and need no Docker.
 
 The integration tests share a single postgres container and give each test a database of its own.
 They are skipped when docker is not running, so `go test ./...` is safe anywhere; set

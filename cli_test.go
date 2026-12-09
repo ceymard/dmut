@@ -308,3 +308,34 @@ func TestCollectAndExplodeCommands(t *testing.T) {
 		t.Error("the exploded files should apply")
 	}
 }
+
+func TestCollectKeepsStatementsAsWritten(t *testing.T) {
+	dir := mutationDir(t, map[string]string{"a.yml": "structural: true\nsql:\n  - |\n    --? The table.\n    create table a (\n      --? Its key.\n      id int\n    )\n  - begin\n"})
+	out := filepath.Join(t.TempDir(), "all.yml")
+	if err := (CollectCmd{Outfile: out, Paths: []string{dir}}).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	collected, _ := os.ReadFile(out)
+	// Doc comments stay in the text, no COMMENT ON is made of them, and bad SQL is not this command's business.
+	for _, want := range []string{"--? The table.", "--? Its key.", "|-\n        begin"} {
+		if !strings.Contains(string(collected), want) {
+			t.Errorf("missing %q in\n%s", want, collected)
+		}
+	}
+	if strings.Contains(string(collected), "COMMENT ON") {
+		t.Errorf("collect must not turn doc comments into statements:\n%s", collected)
+	}
+}
+
+func TestCollectRevisionFromADatabase(t *testing.T) {
+	uri := testdb(t)
+	mustApply(t, uri, mutationDir(t, basicFiles()))
+	out := filepath.Join(t.TempDir(), "next.yml")
+	if err := (CollectCmd{Outfile: out, Paths: []string{uri}, Revision: 2}).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	collected, _ := os.ReadFile(out)
+	if !strings.Contains(string(collected), "revision: 2") || !strings.Contains(string(collected), "api.users.grant:") {
+		t.Errorf("unexpected shell:\n%s", collected)
+	}
+}

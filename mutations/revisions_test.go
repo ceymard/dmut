@@ -228,3 +228,41 @@ func TestDeadlineMidRunLeavesNothingBehind(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+func TestADatabaseAheadOfItsFilesIsAnError(t *testing.T) {
+	h := newHarness(t)
+	r1 := "revision: 1\nnamespace: x\nmutations:\n  t:\n    structural: true\n    sql:\n      - create table t (a int)\n"
+	r2 := "revision: 2\nnamespace: x\nmutations:\n  t:\n    structural: true\n    sql:\n      - create table t (a int, b int)\n"
+	other := "namespace: y\nstructural: true\nsql:\n  - create table u (a int)\n"
+	h.mustApply(f("r1", r1, "r2", r2, "other", other))
+	h.want("select max(revision) from __dmut__.mutations where namespace = 'x'", "2")
+
+	err := h.apply(f("r1", r1))
+	if err == nil || !strings.Contains(err.Error(), "revision 2") || !strings.Contains(err.Error(), "up to revision 1") {
+		t.Fatalf("want the revision error, got %v", err)
+	}
+	// Nothing was changed, and a namespace that is not in the files is not looked at.
+	h.want("select max(revision) from __dmut__.mutations where namespace = 'x'", "2")
+	h.want("select count(*) from information_schema.columns where table_name = 't'", "2")
+	h.mustApply(f("other", other))
+	h.want("select count(*) from __dmut__.mutations where namespace = 'x'", "1")
+}
+
+func TestSkipTestsIsRefusedOnPostgres(t *testing.T) {
+	// No database is needed: the options are refused before anything connects.
+	err := Apply(context.Background(), "postgres://nobody@localhost:1/none", nil, Options{SkipTests: true})
+	if err == nil || !strings.Contains(err.Error(), "SkipTests") {
+		t.Errorf("want SkipTests refused, got %v", err)
+	}
+	var r *Runner
+	if err := r.ApplyProject(context.Background(), &model.Project{}, Options{SkipTests: true}); err == nil || !strings.Contains(err.Error(), "SkipTests") {
+		t.Errorf("want SkipTests refused by ApplyProject as well, got %v", err)
+	}
+}
+
+func TestBusyTimeoutIsRefusedOnPostgres(t *testing.T) {
+	err := Apply(context.Background(), "postgres://nobody@localhost:1/none", nil, Options{BusyTimeout: time.Second})
+	if err == nil || !strings.Contains(err.Error(), "BusyTimeout") {
+		t.Errorf("want BusyTimeout refused, got %v", err)
+	}
+}

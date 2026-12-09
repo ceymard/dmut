@@ -60,6 +60,18 @@ _Avoid_: annotation, description
 A `COMMENT ON` statement. It runs on every up like a seed and does nothing on down. The doc statements that end a mutation are a tail that can change without being refused in the run mode `safe`, and without waking dependents.
 _Avoid_: comment statement
 
+**Dialect**:
+The flavour of SQL a set of mutations is written in. It decides how text is cut into statements, how the down of a plain string is worked out, and what a default mutation may hold. Files never name it: it comes from the database being used. Postgres and SQLite are the two so far. `collect` and `explode` read files with no dialect at all and copy statements as written.
+_Avoid_: driver, flavor, backend
+
+**Emulated alter**:
+An `ALTER TABLE` action that SQLite lacks (a foreign key or unique constraint, `set default`, a type change, a computed default) and that dmut performs by copying the table: it edits the text of the `create table`, copies the rows aside, makes the table again and puts back its indexes, triggers and counters, under a savepoint.
+_Avoid_: table rebuild, migration
+
+**Verification**:
+A look at the whole database that dmut takes after every execution of a plan, on a database that does not refuse by itself to drop a table under what uses it (SQLite). It checks foreign keys, views and triggers, and compares with a baseline taken when the transaction began: what was already broken is a warning, what is newly broken fails the execution as an SQL error would.
+_Avoid_: validation, integrity check
+
 **Run mode**:
-How a run reacts to a change that is not an append: `safe` refuses it, `normal` runs it and stops on a Postgres error, `force` falls back to reapplying the mutation and its dependents.
+How a run reacts to a change that is not an append: `safe` refuses it, `normal` runs it and stops on an error of the database, `force` falls back to reapplying the mutation and its dependents.
 _Avoid_: default mode, simple mode, full mode

@@ -1,0 +1,16 @@
+namespace: __dmut__
+structural: true
+deps: [dmut.mutations]
+sql:
+  - |
+    create table __dmut_deps (
+      namespace text not null,
+      mutation text not null,
+      position integer not null,
+      entry text not null,
+      reapply_on text,
+      matched text not null,
+
+      primary key (namespace, mutation, position),
+      foreign key (namespace, mutation) references __dmut_mutations (namespace, name) on delete cascade
+    )

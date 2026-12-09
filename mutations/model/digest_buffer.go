@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"strings"
 
+	lexer "github.com/alecthomas/participle/v2/lexer"
 	"github.com/samber/oops"
 )
 
@@ -24,16 +25,21 @@ type DigestBuffer struct {
 // and does so by "simplifying" it, ignoring white space where convenient, but
 // not inside strings or string like constructs like $$ ... $$
 func (dg *DigestBuffer) AddStatement(stmt string) error {
-	// var reader = strings.NewReader(stmt)
+	return dg.addWith(SqlLexer, stmt)
+}
 
+// addWith is AddStatement for the lexer of a dialect, whose doc comments, if it has any, are
+// left out.
+func (dg *DigestBuffer) addWith(def *lexer.StatefulDefinition, stmt string) error {
 	// not checking err since "normally" only code previously lexed
 	// is analyzed here
-	var lx, _ = SqlLexer.Lex("", strings.NewReader(stmt))
+	var lx, _ = def.Lex("", strings.NewReader(stmt))
+	doc, hasDoc := def.Symbols()["DocComment"]
 	for tk, err := lx.Next(); !tk.EOF(); tk, err = lx.Next() {
 		if err != nil {
 			return oops.In("mutations").With("statement", stmt).Wrap(err)
 		}
-		if tk.Type == tokDoc {
+		if hasDoc && tk.Type == doc {
 			continue
 		}
 		_, _ = dg.WriteString(tk.String())

@@ -4,7 +4,7 @@
 go install github.com/ceymard/dmut/v3@latest
 ```
 
-or, from a clone (needs Go 1.25 or later):
+or, from a clone (needs Go 1.26 or later):
 
 ```sh
 go build -o dmut .

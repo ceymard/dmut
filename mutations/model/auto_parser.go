@@ -11,8 +11,10 @@ import (
 var (
 	// IdPattern is an identifier, quoted or not, with its dotted path. Postgres takes any
 	// character from U+0080 up as a letter in an unquoted identifier.
-	IdPattern   = `(?:"(""|[^"])*"|[$a-zA-Z_\x{80}-\x{10FFFF}][\w$\x{80}-\x{10FFFF}]*|\[[^\]]+\])(?:\.(?:"(""|[^"])*"|[@$a-zA-Z_\x{80}-\x{10FFFF}][\w$\x{80}-\x{10FFFF}]*|\[[^\]]+\]))*`
-	RestPattern = `\d+|::|<>|!=|<=|>=|[-+?!~|^#*/%,.()=<>:\[\]{}]`
+	IdPattern = `(?:"(""|[^"])*"|[$a-zA-Z_\x{80}-\x{10FFFF}][\w$\x{80}-\x{10FFFF}]*|\[[^\]]+\])(?:\.(?:"(""|[^"])*"|[@$a-zA-Z_\x{80}-\x{10FFFF}][\w$\x{80}-\x{10FFFF}]*|\[[^\]]+\]))*`
+	// StringPattern is a quoted string, where '' is a quote.
+	StringPattern = `'(?:''|[^'])*'`
+	RestPattern   = `\d+|::|<>|!=|<=|>=|[-+?!~|^#*/%,.()=<>:\[\]{}]`
 	// The sql lexer
 	SqlLexer = lexer.MustStateful(lexer.Rules{
 		"Root": {
@@ -25,7 +27,7 @@ var (
 			{Name: "Semicolon", Pattern: `;`},
 			{Name: "Id", Pattern: IdPattern},
 			{Name: "Operator", Pattern: "[+\\-*/<>=~!@#%^&|`?$]{1,63}"},
-			{Name: "String", Pattern: `'(?:''|[^'])*'`},
+			{Name: "String", Pattern: StringPattern},
 			{Name: "Rest", Pattern: RestPattern},
 		},
 
@@ -43,7 +45,7 @@ var (
 			{Name: "Semicolon", Pattern: `;`},
 			{Name: "Id", Pattern: IdPattern},
 			{Name: "Operator", Pattern: "[+\\-*/<>=~!@#%^&|`?$]{1,63}"},
-			{Name: "String", Pattern: `'(?:''|[^'])*'`},
+			{Name: "String", Pattern: StringPattern},
 			{Name: "Rest", Pattern: RestPattern},
 		},
 	})

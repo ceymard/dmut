@@ -1,0 +1,9 @@
+# A trigger keeps updated_at current. Its body has several statements, which dmut does not cut.
+deps: [notes]
+sql:
+  - |
+    create trigger notes_touch after update of title, body on notes
+    begin
+      update notes set updated_at = datetime('now') where id = new.id;
+      select case when new.title = '' then raise(abort, 'a note needs a title') end;
+    end

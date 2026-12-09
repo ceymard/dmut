@@ -1,0 +1,15 @@
+# The table of notes. It is structural: it holds the data of the program, so dmut never drops it
+# unless a statement of this file is edited.
+structural: true
+sql:
+  - |
+    create table notes (
+      id integer primary key,
+      title text not null,
+      body text not null default '',
+      created_at text not null default (datetime('now')),
+      updated_at text
+    )
+  # A column added later is one more statement: only this one runs on a database that has the table.
+  - alter table notes add column pinned integer not null default 0
+  - create index notes_title on notes (title)

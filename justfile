@@ -1,13 +1,13 @@
 build:
     go build -ldflags "-X main.VERSION=$(git describe --tags --always --dirty)" -o dmut .
 
-# Everything. The integration tests are skipped if docker is not running.
+# Everything. The Postgres integration tests are skipped if docker is not running.
 test:
     go test ./... -count=1
 
 # Only the tests that need no database : parser, loader, hashing, collect.
 test-unit:
-    go test ./mutations/model/ -count=1
+    go test ./mutations/model/ ./mutations/engine/ -count=1
 
 # Only the tests that run against a real postgres.
 test-db:
@@ -25,6 +25,7 @@ test-ci:
 test-examples: build
     ./dmut test -a ./examples/hotel
     ./dmut test -a ./examples/revisions
+    ./dmut test --sqlite ./examples/sqlite-app/mutations
 
 lint:
     go vet ./...

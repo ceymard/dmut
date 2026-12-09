@@ -122,6 +122,16 @@ type PlanInput struct {
 	// whatever the triggers say.
 	ForceFull []string
 	Settings  SettingsFunc
+	// Dialect is the dialect Revision was loaded with, Postgres when nil. The recorded texts are
+	// compared with it: another one can make an unchanged statement look edited.
+	Dialect *Dialect
+}
+
+func (in PlanInput) dialect() *Dialect {
+	if in.Dialect == nil {
+		return Postgres
+	}
+	return in.Dialect
 }
 
 // change is what differs between a recorded mutation and its new definition.
@@ -173,7 +183,7 @@ func BuildPlan(in PlanInput) (*Plan, error) {
 	for _, m := range rev.Mutations {
 		c := &change{m: m, rec: in.Recorded[m.Name]}
 		if c.rec != nil {
-			c.compare(in.Settings)
+			c.compare(in.Settings, in.dialect())
 		}
 		changes[m.Name] = c
 	}
@@ -239,14 +249,14 @@ func BuildPlan(in PlanInput) (*Plan, error) {
 }
 
 // compare finds how many leading statements are unchanged, and why the first one differs.
-func (c *change) compare(settings SettingsFunc) {
+func (c *change) compare(settings SettingsFunc, d *Dialect) {
 	rec, m := c.rec, c.m
 	c.recBody = bodyLen(rec.Statements, func(s RecordedStatement) Kind { return s.Kind })
 	c.mBody = bodyLen(m.Statements, func(s Statement) Kind { return s.Kind })
 	for c.k < len(rec.Statements) && c.k < len(m.Statements) {
 		r, s := rec.Statements[c.k], m.Statements[c.k]
 		digest := settings.digest(m, c.k)
-		text, _ := TextHash(r.Kind, r.Up, r.Down)
+		text, _ := d.textHash(r.Kind, r.Up, r.Down)
 		if r.Kind == s.Kind && text == s.TextHash {
 			if r.Digest == digest {
 				c.k++

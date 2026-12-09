@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/ceymard/dmut/v3/mutations"
+	"github.com/ceymard/dmut/v3/mutations/sqlite"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -14,6 +17,7 @@ import (
 
 type TestCmd struct {
 	All      bool     `short:"a" help:"Test all revisions, not just the latest one."`
+	SQLite   bool     `name:"sqlite" help:"Test on a temporary SQLite file instead of a Postgres container. It needs no Docker, and the other test options do not apply."`
 	Image    string   `name:"test-image" help:"Postgres image name to test on."`
 	Database string   `name:"test-database" help:"Database name to test on."`
 	Username string   `name:"test-username" help:"Username to test on."`
@@ -28,6 +32,9 @@ func (Printer) Accept(l testcontainers.Log) {
 }
 
 func (t TestCmd) Run(ctx context.Context) error {
+	if t.SQLite {
+		return t.runSQLite(ctx)
+	}
 	var image = "postgres:14"
 	if t.Image != "" {
 		image = t.Image
@@ -89,4 +96,21 @@ func (t TestCmd) Run(ctx context.Context) error {
 	}
 	defer runner.Close(ctx)
 	return runner.ApplyProject(ctx, project, mutations.Options{All: t.All})
+}
+
+// runSQLite applies the mutations to a temporary database file, which is deleted at the end,
+// and rolls back: what is tested is the run and its test phase.
+func (t TestCmd) runSQLite(ctx context.Context) error {
+	dir, err := os.MkdirTemp("", "dmut-test-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "test.db")
+	// An empty file is a database; the dry run of a missing one would happen in memory.
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		return err
+	}
+	slog.Info("testing mutations", "database", "sqlite")
+	return sqlite.Apply(ctx, path, t.Paths, mutations.Options{All: t.All})
 }

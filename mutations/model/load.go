@@ -13,7 +13,7 @@ import (
 	"github.com/samber/oops"
 )
 
-// LoadPaths reads yaml files and directories (recursively) into a Project.
+// LoadPaths reads yaml files and directories (recursively) into a Project, in the Postgres dialect.
 // Revisions are checked for gaps, and dependencies are resolved. Files that are not
 // .yml or .yaml are ignored.
 func LoadPaths(paths ...string) (*Project, error) {
@@ -23,7 +23,18 @@ func LoadPaths(paths ...string) (*Project, error) {
 // Load is LoadPaths preceded by the yaml files under the root of each fsys, which come first
 // in the namespace order.
 func Load(fsyss []fs.FS, paths ...string) (*Project, error) {
-	b := newBuilder()
+	return LoadDialect(Postgres, fsyss, paths...)
+}
+
+// LoadDialect is Load for the SQL of dialect d, Postgres when d is nil. With Neutral the files
+// are read as written: statements keep their text, doc comments included, no down is inferred
+// and no SQL is checked. The project that comes out is for writing the files back (collect,
+// explode), not for a run.
+func LoadDialect(d *Dialect, fsyss []fs.FS, paths ...string) (*Project, error) {
+	if d == nil {
+		d = Postgres
+	}
+	b := newBuilder(d)
 	for _, fsys := range fsyss {
 		if err := b.readDir(fsys, ".", ""); err != nil {
 			return nil, err
@@ -46,7 +57,7 @@ func Load(fsyss []fs.FS, paths ...string) (*Project, error) {
 	return b.finish()
 }
 
-// LoadFS reads the yaml files under the root of fsys into a Project.
+// LoadFS reads the yaml files under the root of fsys into a Project, in the Postgres dialect.
 func LoadFS(fsys fs.FS) (*Project, error) {
 	return Load([]fs.FS{fsys})
 }
@@ -58,13 +69,14 @@ type nsBuild struct {
 }
 
 type builder struct {
+	dialect    *Dialect
 	order      []string
 	namespaces map[string]*nsBuild
 	warnings   []Warning
 }
 
-func newBuilder() *builder {
-	return &builder{namespaces: map[string]*nsBuild{}}
+func newBuilder(d *Dialect) *builder {
+	return &builder{dialect: d, namespaces: map[string]*nsBuild{}}
 }
 
 func (b *builder) namespace(name string) *nsBuild {
@@ -159,7 +171,7 @@ func (b *builder) addMutationFile(w where, name string, m yaml.MapSlice) error {
 		}
 		rest = append(rest, item)
 	}
-	mut, err := parseMutation(w, name, namespace, rest)
+	mut, err := parseMutation(b.dialect, w, name, namespace, rest)
 	if err != nil {
 		return err
 	}
@@ -273,7 +285,7 @@ func (b *builder) namedMutation(w where, item yaml.MapItem, namespace string) (*
 	if !ok {
 		return nil, w.errf("a mutation name must be a string, got %T", item.Key)
 	}
-	return parseMutation(w, name, namespace, item.Value)
+	return parseMutation(b.dialect, w, name, namespace, item.Value)
 }
 
 func asInt(v any) (int, bool) {
@@ -299,7 +311,7 @@ func (r *Revision) add(w where, mut *Mutation) error {
 
 // finish numbers the unnamed revisions, checks for gaps and resolves dependencies.
 func (b *builder) finish() (*Project, error) {
-	p := &Project{Warnings: b.warnings}
+	p := &Project{Warnings: b.warnings, Dialect: b.dialect}
 	for _, name := range b.order {
 		src := b.namespaces[name]
 		ns := &Namespace{Name: name, Revisions: src.explicit}

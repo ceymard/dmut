@@ -3,8 +3,8 @@ package mutations
 import (
 	"context"
 	"log/slog"
-	"time"
 
+	"github.com/ceymard/dmut/v3/mutations/engine"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/samber/oops"
@@ -13,13 +13,13 @@ import (
 // CleanupTimeout bounds the work done after a cancellation (rolling back,
 // closing the connection). When it expires the connection is dropped and
 // Postgres rolls back the open transaction by itself.
-const CleanupTimeout = 5 * time.Second
+const CleanupTimeout = engine.CleanupTimeout
 
 // CleanupContext returns a context for cleanup work: it keeps the values of
 // ctx but ignores its cancellation, and expires after CleanupTimeout. The
 // caller must call the returned cancel function.
 func CleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), CleanupTimeout)
+	return engine.CleanupContext(ctx)
 }
 
 // Runner is one connection to the database, with the logger that goes with it.
@@ -27,27 +27,16 @@ func CleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
 // a context: cancelling it aborts the statement in flight.
 type Runner struct {
 	conn   *pgx.Conn
+	log    *engine.Log
 	logger *slog.Logger
-	state  *captureState
-}
-
-// location says where a statement comes from, to put in the error if it fails.
-type location struct {
-	Namespace string
-	Mutation  string
-	File      string
-	Position  int
 }
 
 // NewRunner connects to the database at url. Progress, notices and SQL (at debug level)
 // are logged through logger, or through slog.Default() when logger is nil. ctx only
 // bounds the initial connection. The password of url is never logged.
 func NewRunner(ctx context.Context, url string, logger *slog.Logger) (*Runner, error) {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	state := &captureState{}
-	r := &Runner{state: state, logger: slog.New(captureHandler{state: state, inner: logger.Handler()})}
+	log := engine.NewLog(logger)
+	r := &Runner{log: log, logger: log.Logger()}
 
 	r.logger.Info("connecting", "uri", redactURI(url))
 	config, err := pgx.ParseConfig(url)
@@ -77,18 +66,12 @@ func (r *Runner) Close(ctx context.Context) error {
 
 // BeginCapture holds back the records capture accepts, logged through Logger()
 // from now on, until EndCapture. Captures don't nest.
-func (r *Runner) BeginCapture(capture Capture) { r.state.beginCapture(capture) }
+func (r *Runner) BeginCapture(capture Capture) { r.log.BeginCapture(capture) }
 
 // EndCapture stops the capture started by BeginCapture. The held records are emitted in
 // order if replay is true, and dropped otherwise. A non-empty note is logged before a
 // replay that has records.
-func (r *Runner) EndCapture(replay bool, note string) {
-	var announce func()
-	if note != "" {
-		announce = func() { r.logger.Info(note) }
-	}
-	r.state.endCapture(replay, announce)
-}
+func (r *Runner) EndCapture(replay bool, note string) { r.log.EndCapture(replay, note) }
 
 // wrapPgError attaches the failing sql and, for server errors, the position, detail,
 // hint and SQLSTATE as context values (see ErrorAttrs).
@@ -117,10 +100,10 @@ func wrapPgError(err error, sql string) error {
 
 // Exec runs sql with the given arguments.
 func (r *Runner) Exec(ctx context.Context, sql string, args ...any) error {
-	return r.execAt(ctx, location{}, sql, args...)
+	return r.execAt(ctx, engine.Location{}, sql, args...)
 }
 
-func (r *Runner) execAt(ctx context.Context, loc location, sql string, args ...any) error {
+func (r *Runner) execAt(ctx context.Context, loc engine.Location, sql string, args ...any) error {
 	r.logger.Debug("sql", "sql", sql)
 	if _, err := r.conn.Exec(ctx, sql, args...); err != nil {
 		return locate(loc, wrapPgError(err, sql))

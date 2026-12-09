@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,18 +53,18 @@ func (w where) warn(format string, args ...any) {
 // auto, up (with down), seed or check, plus optional settings and, for seeds, data.
 //
 // The doc statements an automatic statement asks for through its doc comments come with it.
-func parseStatement(w where, raw any) (Statement, []Statement, error) {
+func parseStatement(d *Dialect, w where, raw any) (Statement, []Statement, error) {
 	var st Statement
 	var docs []Statement
 	switch v := raw.(type) {
 	case string:
-		auto, autoDocs, err := autoStatement(w, v)
+		auto, autoDocs, err := d.autoOf(w, v)
 		if err != nil {
 			return st, nil, err
 		}
 		st, docs = auto, autoDocs
 	case yaml.MapSlice:
-		parsed, parsedDocs, err := parseStatementMap(w, v)
+		parsed, parsedDocs, err := parseStatementMap(d, w, v)
 		if err != nil {
 			return st, nil, err
 		}
@@ -71,18 +72,18 @@ func parseStatement(w where, raw any) (Statement, []Statement, error) {
 	default:
 		return st, nil, w.errf("expected a string or a mapping, got %T", raw)
 	}
-	if err := st.finish(); err != nil {
+	if err := st.finish(d); err != nil {
 		return st, nil, w.wrap(err)
 	}
 	for i := range docs {
-		if err := docs[i].finish(); err != nil {
+		if err := docs[i].finish(d); err != nil {
 			return st, nil, w.wrap(err)
 		}
 	}
 	return st, docs, nil
 }
 
-func parseStatementMap(w where, m yaml.MapSlice) (Statement, []Statement, error) {
+func parseStatementMap(d *Dialect, w where, m yaml.MapSlice) (Statement, []Statement, error) {
 	var st Statement
 	var docs []Statement
 	var mainKey, text, down string
@@ -129,7 +130,7 @@ func parseStatementMap(w where, m yaml.MapSlice) (Statement, []Statement, error)
 
 	switch mainKey {
 	case "auto":
-		auto, autoDocs, err := autoStatement(w, text)
+		auto, autoDocs, err := d.autoOf(w, text)
 		if err != nil {
 			return st, nil, err
 		}
@@ -142,23 +143,28 @@ func parseStatementMap(w where, m yaml.MapSlice) (Statement, []Statement, error)
 	case "seed":
 		st = Statement{Kind: KindSeed, Up: text}
 		if hasData {
-			rows, err := parseData(w, data, text)
+			rows, err := parseData(d, w, data, text)
 			if err != nil {
 				return st, nil, err
 			}
 			st.Data = rows
 		}
 	case "check":
-		toks, err := sqlStatements(text)
-		if err != nil {
-			return st, nil, w.wrap(err)
-		}
-		if len(toks) != 1 || (words(toks[0], 1)[0] != "select" && words(toks[0], 1)[0] != "with") {
-			return st, nil, w.errf("check must be a single SELECT or WITH statement")
+		if !d.neutral {
+			toks, err := d.statements(text)
+			if err != nil {
+				return st, nil, w.wrap(err)
+			}
+			if len(toks) != 1 || (words(toks[0], 1)[0] != "select" && words(toks[0], 1)[0] != "with") {
+				return st, nil, w.errf("check must be a single SELECT or WITH statement")
+			}
 		}
 		st = Statement{Kind: KindCheck, Up: text}
 	}
 
+	if settings != nil && !d.neutral && !d.settings {
+		return st, nil, w.errf("settings are not available in the %s dialect", d)
+	}
 	list, err := parseSettings(w, settings)
 	if err != nil {
 		return st, nil, err
@@ -167,47 +173,42 @@ func parseStatementMap(w where, m yaml.MapSlice) (Statement, []Statement, error)
 	return st, docs, nil
 }
 
-// autoStatement is Infer with the place of the statement in the error. It also returns the doc
-// statements asked for by the doc comments of sql, which Infer never sees.
-func autoStatement(w where, sql string) (Statement, []Statement, error) {
-	st, comments, err := inferDocs(sql, true)
-	if err != nil {
-		return st, nil, w.errf("%v", err)
-	}
-	var docs []Statement
-	for _, c := range comments {
-		docs = append(docs, Statement{Kind: KindDoc, Up: c})
-	}
-	return st, docs, nil
-}
-
 // Infer builds the statement dmut makes of a plain string: a single SQL statement whose down
 // it works out. COMMENT ON becomes a doc statement, and ALTER TYPE ... ADD VALUE IF NOT EXISTS
 // a seed: neither has anything to undo.
 func Infer(sql string) (Statement, error) {
-	st, _, err := inferDocs(sql, false)
-	return st, err
+	return Postgres.Infer(sql)
 }
 
-// inferDocs is Infer. When docs is set, doc comments are read: they are taken out of the
-// statement and the COMMENT ON statements they ask for are returned. Otherwise they are plain comments.
+// inferDocs is Infer for Postgres. When docs is set, doc comments are read: they are taken out of
+// the statement and the COMMENT ON statements they ask for are returned. Otherwise they are plain comments.
 func inferDocs(sql string, docs bool) (Statement, []string, error) {
+	return Postgres.inferStatement(sql, docs)
+}
+
+// inferStatement is inferDocs for the dialect d.
+func (d *Dialect) inferStatement(sql string, docs bool) (Statement, []string, error) {
 	if strings.TrimSpace(sql) == "" {
 		return Statement{}, nil, fmt.Errorf("statement is empty")
 	}
-	stmts, err := sqlStatements(sql)
+	stmts, err := d.statements(sql)
 	if err != nil {
 		return Statement{}, nil, err
 	}
 	if len(stmts) > 1 {
 		return Statement{}, nil, fmt.Errorf("an automatic statement must be a single SQL statement ; use up/down for several")
 	}
+	if d.unsupported != nil && len(stmts) == 1 {
+		if why := d.unsupported(stmts[0]); why != "" {
+			return Statement{}, nil, fmt.Errorf("%s", why)
+		}
+	}
 
 	// With doc comments, the grammar sees them, and the statement keeps the text without them.
 	up := sql
 	var toks []lexer.Token
 	if docs && hasDocMarker(sql) {
-		if toks, err = splitDocs(sql); err != nil {
+		if toks, err = d.tokens(sql); err != nil {
 			return Statement{}, nil, err
 		}
 		var comments []lexer.Token
@@ -223,21 +224,28 @@ func inferDocs(sql string, docs bool) (Statement, []string, error) {
 		}
 	}
 
-	if add, ifNotExists := alterTypeAddValue(sql); add {
-		if !ifNotExists {
-			return Statement{}, nil, fmt.Errorf("ALTER TYPE ... ADD VALUE has no automatic down ; write IF NOT EXISTS, or use up/down or seed")
-		}
-		if _, err := docStatements(state{}, toks); err != nil {
+	if d.seedOnly != nil {
+		seed, err := d.seedOnly(sql)
+		if err != nil {
 			return Statement{}, nil, err
 		}
-		return Statement{Kind: KindSeed, Up: up}, nil, nil
+		if seed {
+			if _, err := docStatements(state{}, toks); err != nil {
+				return Statement{}, nil, err
+			}
+			return Statement{Kind: KindSeed, Up: up}, nil, nil
+		}
 	}
 
 	var res state
 	if toks != nil {
-		res = AutoDowner.parseTokens(sql, toks)
-	} else if res, err = AutoDowner.Parse(sql); err != nil {
-		return Statement{}, nil, err
+		res = d.grammar.parseTokens(sql, toks)
+	} else {
+		plain, err := d.tokens(sql)
+		if err != nil {
+			return Statement{}, nil, err
+		}
+		res = d.grammar.parseTokens(sql, slices.DeleteFunc(plain, func(t lexer.Token) bool { return t.Type == tokDoc }))
 	}
 	down, noDown, err := res.down(sql)
 	if err != nil {
@@ -256,6 +264,16 @@ func inferDocs(sql string, docs bool) (Statement, []string, error) {
 		return Statement{}, nil, fmt.Errorf("empty down inferred ; write it with up/down")
 	}
 	return Statement{Kind: KindReversible, Up: up, Down: down}, comments, nil
+}
+
+// alterTypeAddValueSeed is the seedOnly of Postgres: ALTER TYPE ... ADD VALUE IF NOT EXISTS has
+// nothing to undo, and without IF NOT EXISTS it could not be run twice.
+func alterTypeAddValueSeed(sql string) (bool, error) {
+	add, ifNotExists := alterTypeAddValue(sql)
+	if add && !ifNotExists {
+		return false, fmt.Errorf("ALTER TYPE ... ADD VALUE has no automatic down ; write IF NOT EXISTS, or use up/down or seed")
+	}
+	return add, nil
 }
 
 // alterTypeAddValue reports whether sql is ALTER TYPE ... ADD VALUE, and whether it says IF NOT EXISTS.
@@ -359,22 +377,26 @@ func looksSecret(name string) bool {
 }
 
 // parseData reads the rows of a seed. Every row must be as long as the highest $n of the statement.
-func parseData(w where, raw any, sql string) ([][]*string, error) {
+func parseData(d *Dialect, w where, raw any, sql string) ([][]*string, error) {
 	list, ok := raw.([]any)
 	if !ok {
 		return nil, w.errf("data must be a list of rows, got %T", raw)
 	}
-	stmts, err := sqlStatements(sql)
-	if err != nil {
-		return nil, w.wrap(err)
-	}
-	if len(stmts) != 1 {
-		return nil, w.errf("a statement with data must be a single SQL statement")
-	}
-	params := 0
-	for _, tok := range stmts[0] {
-		if n, ok := parameterIndex(tok.Value); ok && n > params {
-			params = n
+	// Without a dialect the number of parameters is unknown and any row is accepted.
+	params := -1
+	if !d.neutral {
+		stmts, err := d.statements(sql)
+		if err != nil {
+			return nil, w.wrap(err)
+		}
+		if len(stmts) != 1 {
+			return nil, w.errf("a statement with data must be a single SQL statement")
+		}
+		params = 0
+		for _, tok := range stmts[0] {
+			if n, ok := parameterIndex(tok.Value); ok && n > params {
+				params = n
+			}
 		}
 	}
 	rows := make([][]*string, 0, len(list))
@@ -383,7 +405,7 @@ func parseData(w where, raw any, sql string) ([][]*string, error) {
 		if !ok {
 			return nil, w.errf("data row %d must be a list, got %T", i+1, rawRow)
 		}
-		if len(row) != params {
+		if params >= 0 && len(row) != params {
 			return nil, w.errf("data row %d has %d values but the statement uses $1 to $%d", i+1, len(row), params)
 		}
 		out := make([]*string, len(row))
@@ -455,8 +477,8 @@ func jsonable(v any) any {
 }
 
 // finish computes the text and data hashes.
-func (s *Statement) finish() error {
-	th, err := TextHash(s.Kind, s.Up, s.Down)
+func (s *Statement) finish(d *Dialect) error {
+	th, err := d.textHash(s.Kind, s.Up, s.Down)
 	if err != nil {
 		return err
 	}
@@ -466,20 +488,9 @@ func (s *Statement) finish() error {
 }
 
 // TextHash identifies a statement by its kind and its normalized up and down text:
-// whitespace and comments do not change it.
+// whitespace and comments do not change it. It is the hash of the Postgres dialect.
 func TextHash(kind Kind, up, down string) (string, error) {
-	dg := NewDigestBuffer()
-	dg.WriteString(string(kind))
-	dg.WriteByte(0)
-	if err := dg.AddStatement(up); err != nil {
-		return "", err
-	}
-	dg.WriteByte(0)
-	if err := dg.AddStatement(down); err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(dg.Bytes())
-	return base64.StdEncoding.EncodeToString(sum[:]), nil
+	return Postgres.textHash(kind, up, down)
 }
 
 // dataHash is empty for a statement with no data, so it does not show in its digest.

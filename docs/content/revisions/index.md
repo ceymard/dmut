@@ -81,6 +81,8 @@ When you supply revisions, dmut applies every revision greater than *or equal* t
 current revision, in order. If the database has no revision yet, only the highest one is applied —
 `dmut test -a` and `dmut apply -a` replay every revision from the first, which is what you want in CI.
 
+A database that is at a *higher* revision than the files of its namespace is an error, and nothing is applied: it usually means the wrong, older files are being applied to it. A namespace that is recorded in the database and absent from the files is not looked at, and stays as it is.
+
 You do not need to keep every revision file in the codebase. In practice, keep at least the latest
 revision — or a minimal document that only sets `revision` so new databases get the right revision
 number — or the lowest revision that you know is still in production.

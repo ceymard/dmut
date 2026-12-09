@@ -65,8 +65,7 @@ That makes them a tail that can change freely:
 - A statement added at the end of the mutation goes in front of the doc statements, and counts as an
   append.
 
-The comment text is stored in the doc statement, so [`dmut collect`](collect-explode.md) writes
-the comments as plain `COMMENT ON` statements at the end of the mutation, not as doc comments.
+The comment text is stored in the doc statement, so a revision shell that [`dmut collect -r`](collect-explode.md) builds from a database has the comments as plain `COMMENT ON` statements at the end of the mutation, not as doc comments. Collecting files, and exploding them, keeps the doc comments as they were written.
 
 One thing to keep in mind: the comments run last, with the names written in the `CREATE`. If a later
 statement of the same mutation renames the object or drops the column, the `COMMENT ON` fails with

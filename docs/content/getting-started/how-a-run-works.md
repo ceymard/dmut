@@ -19,7 +19,7 @@ failure at any step stops the process and nothing is applied.
    it asked for. A reapply of one mutation can in turn trigger those that depend on it.
 3. **Check the mode.** With `-s` (`safe`), any change that is not an append is refused here, before
    anything runs. See [Run modes](#run-modes).
-4. **Run** the plan. All downs first, dependents before their dependencies, then all ups,
+4. **Run** the plan. (On SQLite, dmut also [verifies](../sqlite.md#verification) the database after each execution, because SQLite does not refuse to drop a table under a view.) All downs first, dependents before their dependencies, then all ups,
    dependencies before their dependents. Each statement runs with the [settings](
    ../mutation-format/settings.md) it lists. Seeds run every time their part of the mutation goes
    up, and checks must return `true`.

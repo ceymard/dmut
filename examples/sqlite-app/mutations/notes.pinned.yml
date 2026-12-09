@@ -1,0 +1,6 @@
+# A view is a default mutation: dmut reapplies it when what it depends on is reapplied.
+deps: [notes]
+sql:
+  - |
+    create view pinned_notes as
+    select id, title from notes where pinned = 1 order by title

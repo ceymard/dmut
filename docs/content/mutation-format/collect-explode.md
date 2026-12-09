@@ -10,10 +10,7 @@ single yaml file — one revision document per namespace and revision, mutations
 dmut collect schema.yml ./mutations
 ```
 
-The output is meant to be read back by dmut, and is normalised on the way out: statements whose
-down can be inferred are written as plain strings, the rest as `up`/`down` pairs, `seed` and
-`check` statements keep their prefix, and the dependencies dmut derives from dotted names are left
-out since it derives them again on load. Collecting an already collected file changes nothing.
+Collect and explode only copy: they read the files without interpreting any SQL. Every statement is written back with the text it had, doc comments (`--?`, `/*?`) included and not turned into `COMMENT ON` statements. A plain string stays a plain string, an `up`/`down` pair keeps both halves, `seed` and `check` keep their prefix, and no down is inferred, so a file that `apply` would refuse (an unknown statement, a `begin`) is copied all the same. The result loads to exactly the project the original files load to. The dependencies dmut derives from dotted names are left out since it derives them again on load, and collecting an already collected file changes nothing.
 
 Dmut's own `__dmut__` mutations are left out — they ship inside the binary.
 
@@ -27,17 +24,18 @@ namespace: revisions
 delete: [properties.description_search]
 
 override:
+
   properties:
     structural: true
     sql:
-      - |-
+      - |
         create table properties (
           id serial primary key,
           name text not null,
           description text,
           description_search tsvector
             generated always as (to_tsvector('english', coalesce(description, ''))) stored
-        )
+        );
       # ...
 
 mutations:
@@ -56,6 +54,8 @@ mutations:
 `dmut collect -r <n> <outfile> <paths...>` writes a *revision shell* instead: a document at revision
 `n` with `mode`, `delete` and `override` present and the current effective definition of every
 namespace under `mutations:`, ready to be consolidated by hand. See [Revisions](../revisions/index.md).
+
+With a database in place of the paths, `dmut collect -r <n> <outfile> postgres://...` (or a SQLite file) builds the shell from what the database recorded. The statements come back as dmut stored them, so the ones whose down Postgres dmut can infer are written as plain strings again.
 
 ## Exploding
 

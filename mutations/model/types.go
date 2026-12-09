@@ -27,6 +27,10 @@ const (
 	// KindDoc is a COMMENT ON statement. It behaves as a seed, and the planner treats the doc
 	// statements at the end of a mutation as a tail that may change without touching the rest.
 	KindDoc Kind = "doc"
+	// KindAuto is a plain string, or an auto: entry, read with the dialect Neutral: its kind and
+	// its down are not known. Only projects loaded for collect and explode hold it, and it
+	// cannot be run.
+	KindAuto Kind = "auto"
 )
 
 // Mode is how a run reacts to a change that is not an append.
@@ -121,4 +125,7 @@ type Namespace struct {
 type Project struct {
 	Namespaces []*Namespace
 	Warnings   []Warning
+	// Dialect is the dialect the files were read with, Neutral when they were read as written.
+	// A Project made by hand may leave it nil, which writers take as Postgres.
+	Dialect *Dialect
 }

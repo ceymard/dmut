@@ -1,0 +1,7 @@
+# A seed has no way back and runs on every apply that goes up, so it must be safe to run twice.
+deps: [notes]
+sql:
+  - seed: insert or ignore into notes (id, title, body, pinned) values ($1, $2, $3, $4)
+    data:
+      - [1, Welcome, "This note was written by a mutation.", 1]
+  - check: select count(*) >= 1 from notes where id = 1

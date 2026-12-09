@@ -18,7 +18,9 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/ceymard/dmut/v3/mutations"
+	"github.com/ceymard/dmut/v3/mutations/engine"
 	"github.com/ceymard/dmut/v3/mutations/model"
+	"github.com/ceymard/dmut/v3/mutations/sqlite"
 )
 
 // VERSION is set at build time (-ldflags "-X main.VERSION=..."). When empty, it is
@@ -46,13 +48,13 @@ type CLI struct {
 	Explode ExplodeCmd `cmd:"" help:"Explode mutations into individual yaml files."`
 
 	Test   TestCmd   `cmd:"" help:"Test the mutations on an empty test database that will be created on the fly."`
-	Legacy LegacyCmd `cmd:"" help:"Extract a yaml from a legacy dmut system prior to version 1.0.0"`
+	Legacy LegacyCmd `cmd:"" help:"Extract a yaml from a legacy dmut system prior to version 1.0.0 (Postgres only)."`
 	// Extract ExtractCmd `cmd:"" help:""`
 }
 
 type CollectCmd struct {
 	Outfile  string   `arg:"" help:"Output YAML file, or - for stdout."`
-	Paths    []string `arg:"" help:"Paths to collect, or a single postgres:// URI to source from a live database (only with -r)."`
+	Paths    []string `arg:"" help:"Paths to collect, or a single database to source from (only with -r)."`
 	Revision int      `short:"r" name:"revision" help:"Emit a revision shell at this number instead of a flat collect."`
 }
 
@@ -63,8 +65,9 @@ func (c CollectCmd) Run(ctx context.Context) error {
 	}
 	defer close_out()
 
+	// Collect only copies the files: it reads them as written, with no dialect.
 	if c.Revision == 0 {
-		project, err := model.LoadPaths(c.Paths...)
+		project, err := model.LoadDialect(model.Neutral, nil, c.Paths...)
 		if err != nil {
 			return err
 		}
@@ -74,19 +77,13 @@ func (c CollectCmd) Run(ctx context.Context) error {
 	var shells []*mutations.Shell
 	var warnings []string
 
-	if len(c.Paths) == 1 && isPostgresURI(c.Paths[0]) {
-		runner, err := mutations.NewRunner(ctx, c.Paths[0], nil)
-		if err != nil {
-			return err
-		}
-		defer runner.Close(ctx)
-
-		shells, warnings, err = runner.CollectRevisionFromDatabase(ctx, c.Revision)
-		if err != nil {
+	if len(c.Paths) == 1 && isDatabase(c.Paths[0]) {
+		var err error
+		if shells, warnings, err = collectFromDatabase(ctx, c.Paths[0], c.Revision); err != nil {
 			return err
 		}
 	} else {
-		project, err := model.LoadPaths(c.Paths...)
+		project, err := model.LoadDialect(model.Neutral, nil, c.Paths...)
 		if err != nil {
 			return err
 		}
@@ -114,11 +111,35 @@ func (c CollectCmd) openOutfile() (io.Writer, func() error, error) {
 	return f, f.Close, nil
 }
 
-// isPostgresURI reports whether s looks like a postgres connection URI rather than a
-// filesystem path - used only to decide `collect -r`'s source, since every other
-// command that takes a database URI has a dedicated argument for it.
-func isPostgresURI(s string) bool {
-	return strings.HasPrefix(s, "postgres://") || strings.HasPrefix(s, "postgresql://")
+// databaseDialect is the kind of database a command line argument stands for.
+func databaseDialect(arg string) engine.DialectName {
+	return engine.DetectDialect(arg, engine.OSFiles)
+}
+
+// isDatabase reports whether s names a database rather than mutation files, which is how
+// `collect -r` tells its source apart: every other command that takes a database has an
+// argument of its own. A path that is a directory is never a database.
+func isDatabase(s string) bool {
+	if strings.HasPrefix(s, "postgres://") || strings.HasPrefix(s, "postgresql://") {
+		return true
+	}
+	if info, err := os.Stat(s); err == nil && info.IsDir() {
+		return false
+	}
+	return databaseDialect(s) == engine.DialectSQLite
+}
+
+// collectFromDatabase reads the shells of revision from the database that arg names.
+func collectFromDatabase(ctx context.Context, arg string, revision int) ([]*mutations.Shell, []string, error) {
+	if databaseDialect(arg) == engine.DialectSQLite {
+		return sqlite.CollectRevisionFromDatabase(ctx, engine.SQLitePath(arg), revision, sqlite.Options{})
+	}
+	runner, err := mutations.NewRunner(ctx, arg, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer runner.Close(ctx)
+	return runner.CollectRevisionFromDatabase(ctx, revision)
 }
 
 type VersionCmd struct{}

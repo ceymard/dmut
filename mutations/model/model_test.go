@@ -98,7 +98,7 @@ func TestDefaultMutationList(t *testing.T) {
 		"call p()",
 	}
 	for _, sql := range allowed {
-		if err := checkSQL(sql, false); err != nil {
+		if err := Postgres.checkSQL(sql, false); err != nil {
 			t.Errorf("%q should be allowed in a default mutation: %v", sql, err)
 		}
 	}
@@ -116,12 +116,12 @@ func TestDefaultMutationList(t *testing.T) {
 		"drop materialized view v",
 	}
 	for _, sql := range refused {
-		if err := checkSQL(sql, false); err == nil {
+		if err := Postgres.checkSQL(sql, false); err == nil {
 			t.Errorf("%q should be refused in a default mutation", sql)
 		} else if !strings.Contains(err.Error(), "structural: true") {
 			t.Errorf("%q: error should tell to set structural: %v", sql, err)
 		}
-		if err := checkSQL(sql, true); err != nil {
+		if err := Postgres.checkSQL(sql, true); err != nil {
 			t.Errorf("%q should be allowed in a structural mutation: %v", sql, err)
 		}
 	}
@@ -133,7 +133,7 @@ func TestTransactionControlRefusedEverywhere(t *testing.T) {
 		"release a", "prepare transaction 'x'", "select 1; commit",
 	} {
 		for _, structural := range []bool{false, true} {
-			if err := checkSQL(sql, structural); err == nil {
+			if err := Postgres.checkSQL(sql, structural); err == nil {
 				t.Errorf("%q should be refused (structural=%v)", sql, structural)
 			}
 		}
@@ -144,7 +144,7 @@ func TestTransactionControlRefusedEverywhere(t *testing.T) {
 		"create function f() returns int begin atomic select case when true then 1 else 2 end; end",
 		"prepare p as select 1",
 	} {
-		if err := checkSQL(sql, true); err != nil {
+		if err := Postgres.checkSQL(sql, true); err != nil {
 			t.Errorf("%q should pass: %v", sql, err)
 		}
 	}
@@ -194,8 +194,8 @@ func TestStatementErrors(t *testing.T) {
 		"unknown key":         "- {seed: select 1, foo: 1}",
 		"not inferable":       "- insert into t values (1)",
 		"add value no ine":    "- alter type color add value 'a'",
-		"check not select":   "- {check: delete from t}",
-		"check two":          "- {check: 'select true; select true'}",
+		"check not select":    "- {check: delete from t}",
+		"check two":           "- {check: 'select true; select true'}",
 		"not a statement":     "- 12",
 		"bad setting":         "- {seed: select 1, settings: [foo.bar]}",
 		"short setting":       "- {seed: select 1, settings: [dmut.env]}",

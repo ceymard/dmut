@@ -8,7 +8,7 @@ Dmut is a database migration tool that takes an approach based on dependencies r
 sequential changes. You describe the objects you want and how they depend on each other; dmut
 works out what to take down and bring back up when a definition changes.
 
-As of now, dmut only handles Postgres, but other databases may be supported if the demand exists.
+Dmut handles Postgres and SQLite. This documentation is written for Postgres, and the page [SQLite](sqlite.md) lists what is different.
 
 It features the following:
 
