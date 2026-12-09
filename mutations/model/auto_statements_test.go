@@ -185,3 +185,17 @@ func compareTokens(t *testing.T, id_token lexer.TokenType, cmp string, got strin
 	}
 	return true
 }
+
+// One action of ALTER TABLE with no reverse makes the whole statement need a written down,
+// rather than a down that undoes only the other actions.
+func TestAlterTableWithAnActionWithoutReverse(t *testing.T) {
+	for _, up := range []string{
+		"ALTER TABLE t ADD COLUMN a int, DROP COLUMN b;",
+		"ALTER TABLE t DROP COLUMN b, ADD COLUMN a int",
+		"ALTER TABLE t ADD COLUMN a int, ALTER COLUMN b TYPE text",
+	} {
+		if down, _, err := AutoDowner.ParseAndGetDefault(up); err == nil {
+			t.Errorf("%s: expected no down, got %q", up, down)
+		}
+	}
+}

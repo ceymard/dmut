@@ -37,7 +37,7 @@ The comment goes **right before**:
   the column list of `CREATE VIEW v (a, b)` and `CREATE MATERIALIZED VIEW`.
 - a **named** constraint, either on its own line in a table (`constraint name ...`) or in the middle
   of a column definition.
-- an `ALTER TABLE ... ADD COLUMN`.
+- an `ALTER TABLE ... ADD COLUMN`, or any `ADD COLUMN` action after a comma in the same `ALTER TABLE`.
 
 Several `--?` lines in a row, or a blank line between the comment and its target, are fine: stacked
 lines are joined with a newline. A `--?` with nothing after it is an empty comment, which removes

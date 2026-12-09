@@ -668,6 +668,18 @@ func (p *idExceptParser) Parse(st state) state {
 	return st
 }
 
+// endOfInput matches only when every token has been read.
+var endOfInput = &combinator{parser: endOfInputParser{}}
+
+type endOfInputParser struct{}
+
+func (endOfInputParser) Parse(st state) state {
+	if st.isMatch() && st.isEOF() {
+		return st
+	}
+	return st.noMatch()
+}
+
 func token(tok lexer.TokenType) *combinator {
 	return &combinator{
 		parser: &tokenCombinator{

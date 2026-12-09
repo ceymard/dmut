@@ -347,7 +347,9 @@ var auto_create = seq("create",
 // it used to be, so it can be written as a plain statement with no `down`.
 var auto_comment = seq("comment", "on", until_opt(";")).Produce(noDown())
 
-var auto_alter_table = seq(c("alter", "table", capture("tbl", id)),
+// alter_table_action is one action of ALTER TABLE that has a reverse, with the rest of its text
+// up to the next comma.
+var alter_table_action = seq(
 	either(
 		seq(str("inherit").Produce("no inherit"), c(id)),
 		seq("enable", c("row", "level", "security")).Produce("disable", captured),
@@ -367,7 +369,53 @@ var auto_alter_table = seq(c("alter", "table", capture("tbl", id)),
 		// here and falls through to requiring a manual down.
 		seq("attach", c("partition", id)).Produce("detach", captured),
 	),
-).Produce(captured, ";", keepDocs)
+	zero_or_more(either(balanced_any("(", ")"), not(",", ";"))),
+).Produce(asAction)
+
+// auto_alter_table reverses every comma-separated action, in the opposite order. One action
+// with no reverse makes the whole statement need a written down.
+var auto_alter_table = seq(c("alter", "table", capture("tbl", id)),
+	alter_table_action,
+	zero_or_more(",", docs, alter_table_action),
+	either(";", endOfInput),
+).Produce(captured, reversedActions, ";", keepDocs)
+
+// asAction moves the reverse of one ALTER TABLE action to the "action" group, ended by an
+// "action_end" marker, so that reversedActions can put the actions back in the opposite order.
+var asAction = produceFunc(func(st state, old_results []result) state {
+	for _, r := range old_results {
+		if r.group == "" {
+			r.group = "action"
+		}
+		st.results = append(st.results, r)
+	}
+	st.addResult("action_end", lexer.Token{Pos: lexer.Position{Offset: -1}})
+	return st
+})
+
+// reversedActions writes the actions that asAction set aside, last first, separated by commas.
+var reversedActions = produceFunc(func(st state, old_results []result) state {
+	var actions [][]lexer.Token
+	var current []lexer.Token
+	for _, r := range old_results {
+		switch r.group {
+		case "action":
+			current = append(current, r.value)
+		case "action_end":
+			actions = append(actions, current)
+			current = nil
+		}
+	}
+	for i := len(actions) - 1; i >= 0; i-- {
+		if i < len(actions)-1 {
+			st.addResult("", lexer.Token{Value: ",", Pos: lexer.Position{Offset: -1}})
+		}
+		for _, t := range actions[i] {
+			st.addResult("", t)
+		}
+	}
+	return st
+})
 
 var auto_grant = seq(
 	"grant",

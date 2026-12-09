@@ -29,6 +29,7 @@ particular:
   behaves as a [seed](statements.md#seeds) and is kept at the end of the mutation's tail (see
   [Doc comments](doc-comments.md)); "no down" and "we could not find a down" are different outcomes,
   and only the second one is an error.
+- An `ALTER TABLE` with comma-separated actions auto-downs only when every action has a reverse; the down reverses all of them, last first. `alter table t add column a int, alter column b set default 0` goes down with `alter table t alter column b drop default, drop column a`. One action without a reverse, such as `drop column` or `alter column ... type`, makes the whole statement need an explicit `down`.
 - `ALTER TABLE ... ATTACH PARTITION` auto-downs to `DETACH PARTITION`. The reverse,
   `DETACH PARTITION`, does not auto-down: reattaching needs the original `FOR VALUES` bounds, which
   aren't present in the `DETACH` statement itself, so it needs an explicit `down`.
